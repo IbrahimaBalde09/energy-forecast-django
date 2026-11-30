@@ -121,6 +121,35 @@ variable (`shap.TreeExplainer`, exact sur les modèles à arbres — voir
 `energy/explainability.py`). `base_value + somme des contributions = la
 prédiction exacte`, vérifié par un test automatisé.
 
+## Assistant conversationnel (chatbot)
+
+Un bouton **💬 Assistant**, présent sur toutes les pages, ouvre une discussion qui répond aux
+questions sur la consommation, les prévisions et le fonctionnement du projet, **en expliquant
+chaque chiffre** : « Quelle est la consommation en ce moment ? », « Pourquoi cette prévision ? »,
+« Combien de solaire en 2027 ? », « Pourquoi autant de nucléaire en janvier 2027 ? »,
+« Combien a-t-on consommé en 2023 ? », « Le modèle est-il fiable ? », « D'où viennent les données ? »…
+
+L'assistant ne devine rien : il s'appuie sur six outils qui lisent les vraies données du site
+(`energy/chatbot_tools.py`) — situation en temps réel, prévision 24 h et sa décomposition SHAP,
+prévision mensuelle/annuelle de chaque énergie avec la justification de chaque valeur, historique
+mesuré depuis 2012, fiabilité des modèles, documentation du projet.
+
+Deux modes (`energy/chatbot.py`) :
+
+- **gratuit (par défaut)** : des règles détectent l'intention de la question (énergie, année, mois,
+  horizon, « pourquoi »…) et appellent directement le bon outil. Aucun appel réseau.
+- **IA (optionnel)** : avec `USE_AI_CHATBOT=true` et `ANTHROPIC_API_KEY`, Claude (SDK officiel
+  `anthropic`, *tool runner*) choisit lui-même les outils à appeler, peut en combiner plusieurs et
+  suit le fil de la conversation. Modèle `CHATBOT_MODEL` (défaut `claude-opus-5-5`), effort
+  `CHATBOT_EFFORT` (défaut `medium`). Le repli automatique côté serveur (`fallbacks`) est activé ;
+  en cas d'échec de l'API, retour silencieux au mode gratuit.
+
+Protections (le site est public et le mode IA payant) : jeton CSRF, question limitée à 1 000
+caractères, historique nettoyé et borné côté serveur, **20 questions par IP et par 10 minutes**
+(`CHATBOT_RATE_LIMIT`). L'historique de la conversation reste dans l'onglet du navigateur.
+
+API : `POST /api/chat` avec `{"question": "...", "history": [...]}` → `{"answer", "mode", "tools"}`.
+
 ## Fonctionnalité IA (explication du dashboard)
 
 Deux modes, comme dans la version précédente :
@@ -242,7 +271,7 @@ C'était la raison principale de choisir Django pour cette réécriture.
 ## Tests et intégration continue
 
 ```bash
-python manage.py test energy -v 2   # 70 tests
+python manage.py test energy -v 2   # 90 tests
 ruff check .                        # qualité de code
 black --check .                     # mise en forme
 ```

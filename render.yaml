@@ -21,6 +21,8 @@ services:
         value: "true"
       - key: USE_AI_EXPLANATION
         value: "false"
+      - key: USE_AI_CHATBOT
+        value: "false"
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: DJANGO_SUPERUSER_USERNAME

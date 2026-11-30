@@ -5,6 +5,7 @@ from . import views
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("healthz", views.healthz, name="healthz"),
+    path("api/chat", views.api_chat, name="api_chat"),
     path("api/forecast", views.api_forecast, name="api_forecast"),
     path("api/explain", views.api_explain, name="api_explain"),
     path("api/dashboard-data", views.api_dashboard_data, name="api_dashboard_data"),

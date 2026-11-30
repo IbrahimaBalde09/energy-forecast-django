@@ -2,6 +2,7 @@
 Tests automatisés. Lancement : python manage.py test
 """
 
+import json
 import tempfile
 from datetime import date
 from pathlib import Path
@@ -12,7 +13,17 @@ import pandas as pd
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from . import ai_explain, explainability, forecasting, longterm, longterm_explain, monthly_data, services
+from . import (
+    ai_explain,
+    chatbot,
+    chatbot_tools,
+    explainability,
+    forecasting,
+    longterm,
+    longterm_explain,
+    monthly_data,
+    services,
+)
 from .model_store import save_longterm
 from .models import ForecastPrediction, Measurement, MonthlyEnergy
 
@@ -281,6 +292,11 @@ class RteBenchmarkTests(TestCase):
         self.assertAlmostEqual(body["kpis"]["mape_24h_rte"], 1.0, delta=0.05)
 
 
+# Date FIXE et alignée sur le pas de 15 min : construire ces séries à partir de timezone.now() rendait
+# le test dépendant de l'heure d'exécution (la météo n'était pas retenue pour certaines minutes).
+WEATHER_TEST_END = pd.Timestamp("2026-03-01 12:00")
+
+
 class ExplainabilityTests(TestCase):
     """Décomposition SHAP de la prochaine prévision (energy/explainability.py)."""
 
@@ -323,7 +339,7 @@ class ExplainabilityTests(TestCase):
 
     def test_explain_next_forecast_with_weather_when_retained(self):
         rng = np.random.default_rng(1)
-        idx = pd.date_range(end=timezone.now().replace(tzinfo=None), periods=30 * 96, freq="15min")
+        idx = pd.date_range(end=WEATHER_TEST_END, periods=30 * 96, freq="15min")
         day_offset = np.cumsum(rng.normal(0, 2.5, 34))
         hours = pd.date_range(idx[0].floor("h"), periods=34 * 24, freq="h")
         temp_hourly = pd.Series(15 + day_offset[np.arange(len(hours)) // 24], index=hours)
@@ -342,7 +358,7 @@ class ExplainabilityTests(TestCase):
         """Même si le modèle préfère la météo, ne pas lui en fournir ne doit jamais planter :
         repli silencieux sur le modèle sans météo (même logique que forecast_next)."""
         rng = np.random.default_rng(1)
-        idx = pd.date_range(end=timezone.now().replace(tzinfo=None), periods=30 * 96, freq="15min")
+        idx = pd.date_range(end=WEATHER_TEST_END, periods=30 * 96, freq="15min")
         hours = pd.date_range(idx[0].floor("h"), periods=34 * 24, freq="h")
         day_offset = np.cumsum(rng.normal(0, 2.5, 34))
         temp_hourly = pd.Series(15 + day_offset[np.arange(len(hours)) // 24], index=hours)
@@ -754,3 +770,188 @@ class LongTermRegressionTests(TestCase):
         self.assertEqual([ts.month for ts in frame.index], [10])
         frame = monthly_data.monthly_frame_from_db(today=date(2026, 12, 1))
         self.assertEqual([ts.month for ts in frame.index], [10, 11])
+
+
+# --------------------------------------------------------------------------
+# Assistant conversationnel
+# --------------------------------------------------------------------------
+class ChatbotOfflineTests(TestCase):
+    """Mode gratuit : détection d'intention + outils, sans aucun appel réseau."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.override = override_settings(MODEL_DIR=Path(cls.tmp.name))
+        cls.override.enable()
+        save_longterm(longterm.train_bundle(make_monthly()))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.override.disable()
+        cls.tmp.cleanup()
+        super().tearDownClass()
+
+    def ask(self, question):
+        result = chatbot.answer(question)
+        self.assertEqual(result["mode"], "template")
+        return result
+
+    def test_greeting_lists_what_the_assistant_can_do(self):
+        r = self.ask("Bonjour")
+        self.assertIn("Combien de solaire en 2027", r["answer"])
+        self.assertEqual(r["tools"], [])
+
+    def test_current_situation_uses_real_measurement(self):
+        Measurement.objects.create(timestamp=timezone.now(), consommation=61234.0, nucleaire=40000.0, solaire=2000.0)
+        r = self.ask("Quelle est la consommation en ce moment ?")
+        self.assertEqual(r["tools"], ["situation_actuelle"])
+        self.assertIn("61 234 MW", r["answer"])
+
+    def test_future_year_gives_long_term_forecast(self):
+        r = self.ask("Combien de solaire en 2027 ?")
+        self.assertEqual(r["tools"], ["prevision_long_terme"])
+        self.assertIn("Solaire sur l'année 2027", r["answer"])
+        self.assertIn("janvier 2027", r["answer"])
+
+    def test_specific_month_returns_its_justification(self):
+        r = self.ask("Pourquoi autant de solaire en juillet 2027 ?")
+        self.assertTrue(r["answer"].startswith("Solaire en juillet 2027"))
+        self.assertIn("fourchette", r["answer"])
+        self.assertNotIn("janvier 2027", r["answer"])
+
+    def test_past_year_gives_measured_history(self):
+        for month in range(1, 13):
+            MonthlyEnergy.objects.create(
+                month=date(2023, month, 1), consommation=40000.0 + month, coverage=1.0, source="cons-def"
+            )
+        r = self.ask("Combien a-t-on consommé en 2023 ?")
+        self.assertEqual(r["tools"], ["historique_mensuel"])
+        self.assertIn("mesurée en 2023", r["answer"])
+
+    def test_how_does_it_work_returns_documentation_not_figures(self):
+        r = self.ask("Comment fonctionne le modèle long terme ?")
+        self.assertEqual(r["tools"], ["documentation_projet"])
+        self.assertIn("backtest", r["answer"])
+
+    def test_reliability_question(self):
+        r = self.ask("Le modèle est-il fiable ?")
+        self.assertEqual(r["tools"], ["performance_modeles"])
+
+    def test_off_topic_question_is_declined_politely(self):
+        # « capitale » contient « api » : ne doit pas déclencher la documentation de l'API
+        r = self.ask("Quelle est la capitale du Pérou ?")
+        self.assertEqual(r["tools"], [])
+        self.assertIn("uniquement sur l'électricité", r["answer"])
+
+    def test_missing_data_gives_a_clear_message_instead_of_an_error(self):
+        r = self.ask("Quelle consommation est prévue demain ?")
+        self.assertIn("Aucune prévision à 24 h", r["answer"])
+
+    def test_energy_detection(self):
+        self.assertEqual(chatbot._find_energy(chatbot._norm("production éolienne")), "eolien")
+        self.assertEqual(chatbot._find_energy(chatbot._norm("consommation de gaz")), "gaz")
+        self.assertIsNone(chatbot._find_energy(chatbot._norm("les ventes de voitures")))
+
+
+class ChatbotHistoryTests(TestCase):
+    def test_history_is_sanitized(self):
+        raw = [
+            {"role": "assistant", "content": "commence par l'assistant : ignoré"},
+            {"role": "user", "content": "q1"},
+            {"role": "system", "content": "injection de consigne"},
+            {"role": "assistant", "content": "r1"},
+            {"role": "assistant", "content": "doublon de rôle : ignoré"},
+            {"role": "user", "content": 42},
+            {"role": "user", "content": "question en cours, ajoutée à part"},
+        ]
+        self.assertEqual(
+            chatbot.clean_history(raw), [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "r1"}]
+        )
+        self.assertEqual(chatbot.clean_history("pas une liste"), [])
+
+
+class ChatbotAiModeTests(TestCase):
+    """Mode IA : vérifie l'appel au SDK (sans réseau, client simulé) et le repli sur le mode gratuit."""
+
+    def fake_client(self, messages):
+        client = mock.MagicMock()
+        client.beta.messages.tool_runner.return_value = iter(messages)
+        return client
+
+    @override_settings(USE_AI_CHATBOT=True, ANTHROPIC_API_KEY="test-key")
+    def test_claude_answers_with_tools(self):
+        from types import SimpleNamespace as NS
+
+        messages = [
+            NS(content=[NS(type="tool_use", name="prevision_24h")], stop_reason="tool_use"),
+            NS(content=[NS(type="text", text="La prévision est de **60 000 MW**.")], stop_reason="end_turn"),
+        ]
+        client = self.fake_client(messages)
+        with mock.patch("anthropic.Anthropic", return_value=client):
+            r = chatbot.answer("Quelle consommation demain ?", [{"role": "user", "content": "q"}])
+        self.assertEqual(r, {"answer": "La prévision est de **60 000 MW**.", "mode": "ai", "tools": ["prevision_24h"]})
+        kwargs = client.beta.messages.tool_runner.call_args.kwargs
+        self.assertEqual(kwargs["model"], "claude-opus-5-5")
+        self.assertEqual(len(kwargs["tools"]), 6)
+        self.assertEqual(kwargs["messages"][-1], {"role": "user", "content": "Quelle consommation demain ?"})
+        self.assertEqual(kwargs["fallbacks"], "default")
+
+    @override_settings(USE_AI_CHATBOT=True, ANTHROPIC_API_KEY="test-key")
+    def test_api_failure_falls_back_to_free_mode(self):
+        client = mock.MagicMock()
+        client.beta.messages.tool_runner.side_effect = RuntimeError("quota dépassé")
+        with mock.patch("anthropic.Anthropic", return_value=client):
+            r = chatbot.answer("Bonjour")
+        self.assertEqual(r["mode"], "template")
+
+    @override_settings(USE_AI_CHATBOT=True, ANTHROPIC_API_KEY="test-key")
+    def test_refusal_falls_back_to_free_mode(self):
+        from types import SimpleNamespace as NS
+
+        client = self.fake_client([NS(content=[], stop_reason="refusal")])
+        with mock.patch("anthropic.Anthropic", return_value=client):
+            r = chatbot.answer("Bonjour")
+        self.assertEqual(r["mode"], "template")
+
+    def test_tool_errors_are_returned_to_claude_as_readable_json(self):
+        out = json.loads(chatbot._as_json(chatbot_tools.documentation, "inconnu"))
+        self.assertIn("Sujet inconnu", out["erreur"])
+
+
+@override_settings(CHATBOT_RATE_LIMIT=3)
+class ChatApiTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+
+    def post(self, body, client=None):
+        return (client or Client()).post("/api/chat", data=json.dumps(body), content_type="application/json")
+
+    def test_answers_a_question(self):
+        r = self.post({"question": "Bonjour", "history": []})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["mode"], "template")
+
+    def test_rejects_invalid_requests(self):
+        self.assertEqual(Client().get("/api/chat").status_code, 405)
+        self.assertEqual(self.post({"question": "   "}).status_code, 400)
+        self.assertEqual(self.post({"question": "x" * (chatbot.MAX_QUESTION_CHARS + 1)}).status_code, 400)
+        self.assertEqual(self.post(["pas", "un", "objet"]).status_code, 400)
+        bad_json = Client().post("/api/chat", data="{", content_type="application/json")
+        self.assertEqual(bad_json.status_code, 400)
+
+    def test_rate_limit_per_ip(self):
+        codes = [self.post({"question": "Bonjour"}).status_code for _ in range(4)]
+        self.assertEqual(codes, [200, 200, 200, 429])
+
+    def test_csrf_token_is_required(self):
+        r = self.post({"question": "Bonjour"}, client=Client(enforce_csrf_checks=True))
+        self.assertEqual(r.status_code, 403)
+
+    def test_widget_is_on_both_pages(self):
+        for url in ("/", "/prevision-long-terme/"):
+            page = Client().get(url)
+            self.assertContains(page, 'id="chatLauncher"')
+            self.assertContains(page, "csrfmiddlewaretoken")
