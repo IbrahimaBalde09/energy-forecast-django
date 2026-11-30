@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout du code
+        uses: actions/checkout@v4
+
+      - name: Configurer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Installer les dépendances
+        run: |
+          pip install -r requirements.txt
+          pip install ruff black
+
+      - name: Qualité de code (ruff)
+        run: ruff check .
+
+      - name: Mise en forme (black)
+        run: black --check .
+
+      - name: Tests (Django)
+        run: python manage.py test energy -v 2
+
+      - name: Configuration de production (check --deploy + fichiers statiques)
+        env:
+          DJANGO_DEBUG: "false"
+          DJANGO_SECRET_KEY: ci-only-secret-key-with-enough-length-and-entropy-0123456789abcdef
+        run: |
+          python manage.py check --deploy --fail-level WARNING
+          python manage.py collectstatic --no-input

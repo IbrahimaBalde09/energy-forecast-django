@@ -1,0 +1,31 @@
+# Blueprint Render : https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: prevision-energie
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: ./build.sh
+    # UN seul worker : le planificateur tourne dans ce processus (RUN_SCHEDULER_IN_WEB)
+    startCommand: gunicorn config.wsgi:application --workers 1 --threads 4 --timeout 120
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: RUN_SCHEDULER_IN_WEB
+        value: "true"
+      - key: USE_AI_EXPLANATION
+        value: "false"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: DJANGO_SUPERUSER_USERNAME
+        sync: false
+      - key: DJANGO_SUPERUSER_EMAIL
+        sync: false
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false

@@ -1,0 +1,465 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prévision des mois et années à venir</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
+<script src="{% static 'energy/vendor/chart.umd.js' %}"></script>
+<script src="{% static 'energy/vendor/chartjs-adapter-date-fns.bundle.min.js' %}"></script>
+<link rel="stylesheet" href="{% static 'energy/css/base.css' %}">
+<style>
+  /* ---- barre de réglages ---- */
+  .controls { display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 7px; }
+  .field > span { font-size: 12px; color: var(--text-dim); }
+  .segmented { display: inline-flex; padding: 3px; border-radius: var(--radius-sm); background: var(--bg-elevated); border: 1px solid var(--border); }
+  .segmented button {
+    background: none; border: 0; color: var(--text-dim); font: inherit; font-size: 13px; padding: 7px 14px;
+    border-radius: 7px; cursor: pointer;
+  }
+  .segmented button[aria-pressed="true"] { background: var(--surface-hover); color: var(--text); }
+  select, input[type="number"] {
+    background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    font: inherit; font-size: 13px; padding: 8px 10px; min-width: 110px;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    background: none; border: 1px solid var(--border); color: var(--text-dim); font: inherit; font-size: 12.5px;
+    padding: 6px 12px; border-radius: 99px; cursor: pointer;
+  }
+  .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+  .btn-primary {
+    background: var(--accent); color: #fff; border: 0; font: inherit; font-size: 13px; font-weight: 600;
+    padding: 9px 20px; border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .btn-primary:disabled { opacity: .5; cursor: progress; }
+  .btn-ghost {
+    background: none; border: 1px solid var(--border); color: var(--text); font: inherit; font-size: 12.5px;
+    padding: 7px 14px; border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .btn-ghost:hover { border-color: var(--purple); }
+  .status-line { font-size: 12px; color: var(--text-faint); margin: -6px 0 22px; }
+  .error-box { border: 1px solid var(--red); color: var(--red); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 18px; }
+
+  /* ---- onglets par énergie ---- */
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 18px; overflow-x: auto; }
+  .tabs button {
+    background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-dim); font: inherit;
+    font-size: 13.5px; padding: 10px 16px; cursor: pointer; white-space: nowrap;
+  }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+
+  /* ---- synthèse ---- */
+  .summary { display: grid; grid-template-columns: minmax(200px, 260px) 1fr; gap: 28px; align-items: start; }
+  @media (max-width: 760px) { .summary { grid-template-columns: 1fr; } }
+  .total { font-size: 40px; font-weight: 650; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .total small { font-size: 16px; color: var(--text-dim); font-weight: 450; margin-left: 5px; }
+  .total-range { font-size: 12.5px; color: var(--text-dim); margin-top: 8px; }
+  .total-delta { font-size: 13px; margin-top: 10px; font-weight: 600; }
+  .summary-text { font-size: 14px; line-height: 1.65; color: #d4d8e0; max-width: 72ch; margin: 0; }
+  .method { font-size: 12px; color: var(--text-faint); margin-top: 10px; max-width: 72ch; }
+  .ai-box { margin-top: 16px; }
+  .ai-box .explanation { white-space: pre-line; font-size: 14px; line-height: 1.7; color: #d4d8e0; padding-left: 14px; border-left: 2px solid var(--purple); max-width: 80ch; }
+  .ai-box .ai-meta { margin-top: 10px; }
+
+  /* ---- tableau des mois ---- */
+  table.months { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .table-wrap { overflow-x: auto; }
+  table.months th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-dim); padding: 0 12px 10px; border-bottom: 1px solid var(--border); }
+  table.months td { padding: 11px 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+  table.months td.num, table.months th.num { text-align: right; }
+  tr.observed td { color: var(--text-dim); }
+  .tag-measured { font-size: 11px; color: var(--green); border: 1px solid rgba(45,212,167,.35); padding: 1px 8px; border-radius: 99px; }
+  .pos { color: var(--green); } .neg { color: var(--red); }
+  .why-btn { background: none; border: 0; color: var(--accent); font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px 0; }
+  .why-btn[aria-expanded="true"] { color: var(--text); }
+  tr.detail td { background: var(--bg-elevated); padding: 18px 20px 22px; }
+
+  /* ---- cascade : l'élément central de la page ---- */
+  .waterfall { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; max-width: 900px; }
+  .wf-row { display: grid; grid-template-columns: 170px 1fr 110px; gap: 14px; align-items: center; }
+  @media (max-width: 700px) { .wf-row { grid-template-columns: 1fr; gap: 4px; } }
+  .wf-label { font-size: 13px; }
+  .wf-track { position: relative; height: 14px; }
+  .wf-track::before { content: ""; position: absolute; inset: 6px 0; background: var(--border-soft); border-radius: 2px; }
+  .wf-bar { position: absolute; top: 0; height: 14px; border-radius: 3px; min-width: 2px; }
+  .wf-bar.base { background: #5b6472; }
+  .wf-bar.up { background: var(--green); }
+  .wf-bar.down { background: var(--red); }
+  .wf-bar.total { background: var(--accent); }
+  .wf-bar.range { background: rgba(79,140,255,.18); height: 14px; border-radius: 3px; }
+  .wf-value { font-size: 13px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  .wf-row.total-row { border-top: 1px solid var(--border); padding-top: 9px; margin-top: 2px; }
+  .wf-row.total-row .wf-label { font-weight: 650; }
+  .component-notes { margin: 0 0 14px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; max-width: 80ch; }
+  .component-notes li { font-size: 12.5px; color: var(--text-dim); line-height: 1.55; }
+  .component-notes b { color: var(--text); font-weight: 600; }
+  .justification { font-size: 13.5px; line-height: 1.65; color: #d4d8e0; max-width: 80ch; margin: 0; }
+
+  /* ---- qualité ---- */
+  table.quality { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.quality th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-dim); padding: 0 10px 10px; border-bottom: 1px solid var(--border); }
+  table.quality td { padding: 9px 10px; border-bottom: 1px solid var(--border-soft); }
+  table.quality td.method-cell { color: var(--text-dim); font-size: 12px; }
+  .footnote { font-size: 12px; color: var(--text-faint); margin-top: 14px; max-width: 90ch; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">⚡</div>
+    <div>
+      <h1>Prévision des mois et années à venir</h1>
+      <div class="tagline">Consommation et production par filière, chaque valeur justifiée</div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <nav class="main-nav" aria-label="Pages">
+      <a href="{% url 'dashboard' %}">Temps réel</a>
+      <a href="{% url 'longterm' %}" aria-current="page">Mois et années à venir</a>
+    </nav>
+    <a class="admin-link" href="/admin/" target="_blank">Administration</a>
+  </div>
+</header>
+
+<div class="page">
+
+{% if not has_model %}
+  <div class="panel" style="margin-top: 28px">
+    <div class="empty">
+      Aucun modèle long terme pour l'instant. Charge l'historique mensuel puis entraîne le modèle :<br><br>
+      <code>python manage.py fetch_monthly_history</code> puis <code>python manage.py train_longterm</code>
+    </div>
+  </div>
+{% else %}
+
+<div class="panel" style="margin-top: 28px">
+  <div class="controls">
+    <div class="field">
+      <span>Période</span>
+      <div class="segmented" role="group" aria-label="Type de période">
+        <button type="button" id="modeMonths" aria-pressed="true">Prochains mois</button>
+        <button type="button" id="modeYear" aria-pressed="false">Une année</button>
+      </div>
+    </div>
+    <label class="field" id="monthsField">
+      <span>Nombre de mois</span>
+      <select id="monthsInput">
+        <option value="3">3 mois</option>
+        <option value="6">6 mois</option>
+        <option value="12" selected>12 mois</option>
+        <option value="24">24 mois</option>
+        <option value="36">36 mois</option>
+      </select>
+    </label>
+    <label class="field" id="yearField" hidden>
+      <span>Année</span>
+      <input type="number" id="yearInput" min="{{ min_year }}" max="{{ max_year }}" value="{{ default_year }}">
+    </label>
+    <div class="field">
+      <span>Énergies</span>
+      <div class="chips" id="energyChips">
+        {% for e in energies %}<button type="button" class="chip" data-energy="{{ e.key }}" aria-pressed="true">{{ e.label }}</button>{% endfor %}
+      </div>
+    </div>
+    <button type="button" class="btn-primary" id="runBtn">Prévoir</button>
+  </div>
+</div>
+<p class="status-line">
+  Dernier mois complet mesuré : {{ history_end|date:"F Y" }}.
+  {% if last_run %}Modèle entraîné le {{ last_run.trained_at|date:"j F Y à H:i" }} sur {{ last_run.months_of_history }} mois d'historique.{% endif %}
+  Valeurs en GWh par mois, totaux en TWh.
+</p>
+
+<div id="errorBox" class="error-box" hidden></div>
+
+<div id="results" hidden>
+  <div class="tabs" role="tablist" id="tabs"></div>
+
+  <div class="panel">
+    <div class="summary">
+      <div>
+        <div class="total" id="sumTotal"></div>
+        <div class="total-range" id="sumRange"></div>
+        <div class="total-delta" id="sumDelta"></div>
+      </div>
+      <div>
+        <p class="summary-text" id="sumText"></p>
+        <div class="method" id="sumMethod"></div>
+        <div class="ai-box">
+          <button type="button" class="btn-ghost" id="aiBtn">
+            {% if ai_enabled %}Faire rédiger l'analyse par Claude{% else %}Afficher toutes les justifications{% endif %}
+          </button>
+          <div id="aiOut"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div><h2>Historique et prévision</h2><div class="panel-sub">36 derniers mois mesurés, puis la prévision</div></div>
+      <span class="legend-hint">zone ombrée : fourchette à 80 %</span>
+    </div>
+    <canvas id="chartLongterm"></canvas>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div><h2>Détail mois par mois</h2><div class="panel-sub">Ouvre « Pourquoi ? » pour voir comment chaque valeur est calculée</div></div>
+    </div>
+    <div class="table-wrap">
+      <table class="months">
+        <thead><tr>
+          <th>Mois</th><th class="num">Valeur (GWh)</th><th class="num">Fourchette</th>
+          <th class="num">vs même mois mesuré</th><th class="num">Erreur au backtest</th><th></th>
+        </tr></thead>
+        <tbody id="monthsBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div><h2>Fiabilité du modèle par énergie</h2><div class="panel-sub">Mesurée en rejouant la prévision depuis 8 dates passées, 12 mois à chaque fois</div></div>
+  </div>
+  <div class="table-wrap">
+  <table class="quality">
+    <thead><tr><th>Énergie</th><th>Erreur moyenne</th><th>Référence naïve</th><th>Tendance retenue</th><th>Méthode choisie</th></tr></thead>
+    <tbody>
+    {% for m in metrics %}
+      <tr>
+        <td>{{ m.label }}</td>
+        <td>{% if m.wape is not None %}{{ m.wape|floatformat:1 }} %{% else %}non mesurée{% endif %}</td>
+        <td>{% if m.naive_wape is not None %}{{ m.naive_wape|floatformat:1 }} %{% else %}—{% endif %}</td>
+        <td>{{ m.trend_pct_per_year|floatformat:1 }} %/an</td>
+        <td class="method-cell">{{ m.config }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="footnote">
+    Erreur moyenne : écart absolu cumulé entre prévu et mesuré, rapporté au total mesuré.
+    Référence naïve : prévoir « le même mois de l'année précédente ». Un modèle utile doit faire mieux.
+    Les prévisions supposent une météo conforme aux normales : un hiver très froid ou un été sans vent
+    peuvent sortir de la fourchette. Pour les filières devenues marginales (charbon, fioul), l'erreur
+    relative est élevée car on divise par de très petites quantités.
+  </p>
+</div>
+
+{% endif %}
+
+<footer>
+  <div class="stack"><span>Django</span><span>NumPy</span><span>Chart.js</span><span>RTE éCO2mix</span></div>
+  <div class="credit">Données RTE via ODRÉ</div>
+</footer>
+</div>
+
+{% if has_model %}
+<script>
+const state = { mode: 'months', data: null, current: null, chart: null };
+const fmt = (x, d = 0) => x.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const signed = (x, d = 0) => (x >= 0 ? '+' : '−') + fmt(Math.abs(x), d);
+const el = (id) => document.getElementById(id);
+
+function h(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') node.className = v;
+    else if (k === 'style') node.style.cssText = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c != null) node.append(c);
+  return node;
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  el('modeMonths').setAttribute('aria-pressed', mode === 'months');
+  el('modeYear').setAttribute('aria-pressed', mode === 'year');
+  el('monthsField').hidden = mode !== 'months';
+  el('yearField').hidden = mode !== 'year';
+}
+el('modeMonths').addEventListener('click', () => setMode('months'));
+el('modeYear').addEventListener('click', () => setMode('year'));
+document.querySelectorAll('#energyChips .chip').forEach(chip =>
+  chip.addEventListener('click', () => chip.setAttribute('aria-pressed', chip.getAttribute('aria-pressed') !== 'true')));
+
+function queryString() {
+  const energies = [...document.querySelectorAll('#energyChips .chip[aria-pressed="true"]')].map(c => c.dataset.energy);
+  const p = new URLSearchParams();
+  if (state.mode === 'year') p.set('year', el('yearInput').value); else p.set('months', el('monthsInput').value);
+  if (energies.length) p.set('energies', energies.join(','));
+  return p;
+}
+
+async function run() {
+  const btn = el('runBtn');
+  btn.disabled = true; btn.textContent = 'Calcul…';
+  el('errorBox').hidden = true;
+  try {
+    const resp = await fetch('/api/longterm-forecast?' + queryString());
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.error || `Erreur ${resp.status}`);
+    state.data = body;
+    const keys = Object.keys(body.energies);
+    if (!keys.length) throw new Error('Sélectionne au moins une énergie.');
+    renderTabs(keys);
+    select(keys.includes(state.current) ? state.current : keys[0]);
+    el('results').hidden = false;
+  } catch (e) {
+    el('errorBox').textContent = e.message; el('errorBox').hidden = false;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Prévoir';
+  }
+}
+el('runBtn').addEventListener('click', run);
+
+function renderTabs(keys) {
+  el('tabs').replaceChildren(...keys.map(k => h('button', {
+    type: 'button', role: 'tab', 'data-energy': k, 'aria-selected': 'false', onclick: () => select(k),
+  }, state.data.energies[k].label)));
+}
+
+function select(key) {
+  state.current = key;
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.energy === key));
+  const e = state.data.energies[key];
+  renderSummary(e); renderChart(e); renderMonths(e);
+  el('aiOut').replaceChildren();
+}
+
+function renderSummary(e) {
+  const s = e.summary;
+  el('sumTotal').replaceChildren(fmt(s.total_twh, 1), h('small', {}, 'TWh'));
+  el('sumRange').textContent = `fourchette ${fmt(s.lower_twh, 1)} à ${fmt(s.upper_twh, 1)} TWh`;
+  const ref = s.reference_year;
+  el('sumDelta').textContent = ref ? `${signed(ref.delta_pct, 1)} % vs ${ref.year}` : '';
+  el('sumDelta').className = 'total-delta ' + (ref ? (ref.delta_pct >= 0 ? 'pos' : 'neg') : '');
+  el('sumText').textContent = s.text;
+  el('sumMethod').textContent = 'Méthode retenue pour cette énergie : ' + e.method + '.';
+}
+
+function renderChart(e) {
+  const hist = e.history.map(p => ({ x: p.month + '-01', y: p.gwh }));
+  const observed = e.points.filter(p => p.observed).map(p => ({ x: p.month + '-01', y: p.gwh }));
+  const pred = e.points.filter(p => !p.observed);
+  const histAll = [...hist, ...observed.filter(o => !hist.some(hh => hh.x === o.x))].sort((a, b) => a.x.localeCompare(b.x));
+  // relie la prévision au dernier point mesuré, seulement s'ils sont consécutifs : sinon la
+  // ligne traverserait des mois ni mesurés ni prévus (ex. année 2028 demandée en 2026)
+  const last = histAll[histAll.length - 1];
+  const nextOf = (ym) => { const [y, m] = ym.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
+  const anchor = last && pred.length && nextOf(last.x.slice(0, 7)) === pred[0].month ? [last] : [];
+  const datasets = [
+    { label: 'Mesuré', data: histAll, borderColor: '#2dd4a7', backgroundColor: '#2dd4a7', pointRadius: 2, borderWidth: 2, tension: 0.2 },
+    { label: 'Prévision', data: [...anchor, ...pred.map(p => ({ x: p.month + '-01', y: p.gwh }))],
+      borderColor: '#4f8cff', backgroundColor: '#4f8cff', pointRadius: 2.5, borderWidth: 2, borderDash: [5, 4], tension: 0.2 },
+    { label: 'Borne haute', data: pred.map(p => ({ x: p.month + '-01', y: p.gwh_upper })),
+      borderColor: 'transparent', backgroundColor: 'rgba(79,140,255,0.14)', pointRadius: 0, fill: '+1' },
+    { label: 'Borne basse', data: pred.map(p => ({ x: p.month + '-01', y: p.gwh_lower })),
+      borderColor: 'transparent', pointRadius: 0, fill: false },
+  ];
+  if (state.chart) state.chart.destroy();
+  Chart.defaults.color = '#8b93a3'; Chart.defaults.borderColor = '#232b38';
+  state.chart = new Chart(el('chartLongterm'), {
+    type: 'line', data: { datasets },
+    options: {
+      responsive: true, interaction: { mode: 'nearest', intersect: false },
+      scales: {
+        x: { type: 'time', time: { unit: 'month', tooltipFormat: 'MMMM yyyy' }, grid: { color: '#1a212c' } },
+        y: { title: { display: true, text: 'GWh par mois' }, grid: { color: '#1a212c' }, beginAtZero: true },
+      },
+      plugins: { legend: { labels: { filter: i => i.text !== 'Borne basse' && i.text !== 'Borne haute', boxWidth: 11, padding: 16 } } },
+    },
+  });
+}
+
+function waterfall(p) {
+  // positions cumulées : niveau, puis chaque composante, puis le total
+  const steps = [];
+  let cum = 0;
+  for (const c of p.components) {
+    const start = cum; cum += c.gwh;
+    steps.push({ label: c.label, start, end: cum, value: c.gwh, kind: c.key === 'base' ? 'base' : (c.gwh >= 0 ? 'up' : 'down') });
+  }
+  const max = Math.max(p.gwh_upper, ...steps.map(s => Math.max(s.start, s.end))) * 1.04 || 1;
+  const pct = (v) => Math.max(0, v) / max * 100;
+  const row = (label, bars, value, extra = '') => h('div', { class: 'wf-row ' + extra },
+    h('div', { class: 'wf-label' }, label), h('div', { class: 'wf-track' }, ...bars), h('div', { class: 'wf-value' }, value));
+  const rows = steps.map(s => {
+    const lo = Math.min(s.start, s.end), hi = Math.max(s.start, s.end);
+    return row(s.label, [h('div', { class: 'wf-bar ' + s.kind, style: `left:${pct(lo)}%;width:${pct(hi) - pct(lo)}%` })],
+      (s.kind === 'base' ? '' : (s.value >= 0 ? '+' : '−')) + fmt(Math.abs(s.value)));
+  });
+  rows.push(row('Prévision', [
+    h('div', { class: 'wf-bar range', style: `left:${pct(p.gwh_lower)}%;width:${pct(p.gwh_upper) - pct(p.gwh_lower)}%` }),
+    h('div', { class: 'wf-bar total', style: `left:0;width:${pct(p.gwh)}%` }),
+  ], fmt(p.gwh) + ' GWh', 'total-row'));
+  return h('div', { class: 'waterfall', role: 'img', 'aria-label': p.justification }, rows);
+}
+
+function renderMonths(e) {
+  const body = el('monthsBody');
+  body.replaceChildren();
+  for (const p of e.points) {
+    const label = p.label.charAt(0).toUpperCase() + p.label.slice(1);
+    if (p.observed) {
+      body.append(h('tr', { class: 'observed' }, h('td', {}, label), h('td', { class: 'num' }, fmt(p.gwh)),
+        h('td', { class: 'num' }, h('span', { class: 'tag-measured' }, 'mesuré')), h('td', {}), h('td', {}), h('td', {})));
+      continue;
+    }
+    const ref = p.reference;
+    const delta = ref && ref.gwh ? (p.gwh - ref.gwh) / ref.gwh * 100 : null;
+    const rel = p.reliability;
+    const detailRow = h('tr', { class: 'detail', hidden: '' }, h('td', { colspan: '6' },
+      waterfall(p),
+      h('ul', { class: 'component-notes' }, p.components.map(c => h('li', {}, h('b', {}, c.label + ' : '), c.detail))),
+      h('p', { class: 'justification' }, p.justification)));
+    const btn = h('button', { type: 'button', class: 'why-btn', 'aria-expanded': 'false' }, 'Pourquoi ?');
+    btn.addEventListener('click', () => {
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', open); detailRow.hidden = !open;
+      btn.textContent = open ? 'Masquer' : 'Pourquoi ?';
+    });
+    body.append(
+      h('tr', {},
+        h('td', {}, label),
+        h('td', { class: 'num' }, h('b', {}, fmt(p.gwh))),
+        h('td', { class: 'num' }, `${fmt(p.gwh_lower)} – ${fmt(p.gwh_upper)}`),
+        h('td', { class: 'num ' + (delta == null ? '' : delta >= 0 ? 'pos' : 'neg') },
+          delta == null ? '—' : `${signed(delta, 1)} %`),
+        h('td', { class: 'num' }, rel ? `${fmt(rel.wape_pct, 1)} %` : '—'),
+        h('td', { class: 'num' }, btn)),
+      detailRow);
+  }
+}
+
+el('aiBtn').addEventListener('click', async () => {
+  const btn = el('aiBtn'), out = el('aiOut');
+  const p = queryString(); p.delete('energies'); p.set('energy', state.current);
+  btn.disabled = true;
+  out.replaceChildren(h('div', { class: 'ai-meta' }, 'Rédaction en cours…'));
+  try {
+    const resp = await fetch('/api/longterm-explain?' + p);
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.error);
+    out.replaceChildren(
+      h('div', { class: 'explanation', style: 'margin-top:14px' }, body.analysis),
+      h('div', { class: 'ai-meta' }, h('span', { class: 'badge ' + (body.mode === 'ai' ? 'ai' : 'free') },
+        body.mode === 'ai' ? 'rédigé par Claude' : 'généré gratuitement à partir des calculs')));
+  } catch (e) {
+    out.replaceChildren(h('div', { class: 'ai-meta' }, 'Analyse indisponible : ' + e.message));
+  } finally { btn.disabled = false; }
+});
+
+run();
+</script>
+{% endif %}
+</body>
+</html>

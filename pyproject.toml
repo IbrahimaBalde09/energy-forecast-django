@@ -1,0 +1,15 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["*/migrations/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = [
+  "B904",  # "raise ... from err" : pas toujours pertinent dans les vues Django (erreurs HTTP volontaires)
+]
+
+[tool.black]
+line-length = 120
+target-version = ["py312"]
+extend-exclude = "/migrations/"
