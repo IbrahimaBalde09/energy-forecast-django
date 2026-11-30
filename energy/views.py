@@ -261,6 +261,31 @@ def api_longterm_explain(request):
     return JsonResponse({"energy": energy, "mode": mode, "analysis": text})
 
 
+RELIABILITY_SCALE_PCT = 30.0  # échelle des jauges d'erreur : 30 % et plus = jauge pleine
+
+
+def _gauge(value):
+    return None if value is None else round(min(value, RELIABILITY_SCALE_PCT) / RELIABILITY_SCALE_PCT * 100, 1)
+
+
+def _reliability_rows(metrics: dict) -> list[dict]:
+    """Lignes du tableau de fiabilité : erreur du modèle, référence naïve, jauges et niveau de confiance."""
+    rows = []
+    for key, m in metrics.items():
+        wape, naive = m.get("wape"), m.get("naive_wape")
+        rows.append(
+            {
+                **m,
+                "key": key,
+                "wape_gauge": _gauge(wape),
+                "naive_gauge": _gauge(naive),
+                "level": None if wape is None else ("ok" if wape <= 5 else "warn" if wape <= 15 else "bad"),
+                "gain_pct": None if wape is None or not naive else round((naive - wape) / naive * 100),
+            }
+        )
+    return rows
+
+
 def longterm_page(request):
     bundle = load_longterm_bundle()
     last_run = LongTermModelRun.objects.first()
@@ -270,7 +295,7 @@ def longterm_page(request):
     context = {
         "has_model": bundle is not None,
         "energies": energies,
-        "metrics": list(last_run.metrics.values()) if last_run else [],
+        "metrics": _reliability_rows(last_run.metrics) if last_run else [],
         "last_run": last_run,
         "history_end": bundle["history_end"] if bundle is not None else None,
         "min_year": bundle["history_start"].year if bundle is not None else None,
