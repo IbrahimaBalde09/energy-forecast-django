@@ -1,0 +1,42 @@
+{% load static %}
+{# Assistant conversationnel : bouton flottant + panneau de discussion, inclus sur toutes les pages. #}
+<link rel="stylesheet" href="{% static 'energy/css/chatbot.css' %}">
+
+<button type="button" class="chat-launcher" id="chatLauncher" aria-controls="chatPanel" aria-expanded="false">
+  <span aria-hidden="true">💬</span> <span class="chat-launcher-label">Assistant</span>
+</button>
+
+<section class="chat-panel" id="chatPanel" role="dialog" aria-label="Assistant du site" hidden>
+  <header class="chat-head">
+    <div class="chat-head-title">
+      <div class="chat-avatar" aria-hidden="true">✦</div>
+      <div>
+        <div class="chat-title">Assistant</div>
+        <div class="chat-subtitle">Répond à partir des données RTE et des modèles du site</div>
+      </div>
+    </div>
+    <div class="chat-head-actions">
+      <button type="button" class="chat-icon-btn" id="chatReset" title="Nouvelle conversation" aria-label="Nouvelle conversation">↺</button>
+      <button type="button" class="chat-icon-btn" id="chatClose" title="Fermer" aria-label="Fermer l'assistant">✕</button>
+    </div>
+  </header>
+
+  <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+
+  <div class="chat-suggestions" id="chatSuggestions">
+    <button type="button" class="chat-chip">Quelle est la consommation en ce moment ?</button>
+    <button type="button" class="chat-chip">Pourquoi cette prévision ?</button>
+    <button type="button" class="chat-chip">Combien de solaire en 2027 ?</button>
+    <button type="button" class="chat-chip">Le modèle est-il fiable ?</button>
+    <button type="button" class="chat-chip">D'où viennent les données ?</button>
+  </div>
+
+  <form class="chat-form" id="chatForm">
+    {% csrf_token %}
+    <label class="visually-hidden" for="chatInput">Votre question</label>
+    <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Posez votre question…" required></textarea>
+    <button type="submit" class="chat-send" id="chatSend" aria-label="Envoyer">➤</button>
+  </form>
+</section>
+
+<script src="{% static 'energy/chatbot.js' %}" defer></script>

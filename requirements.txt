@@ -9,3 +9,4 @@ python-dotenv==1.0.1
 shap==0.46.0
 gunicorn==23.0.0
 whitenoise==6.8.2
+anthropic==2.14.0

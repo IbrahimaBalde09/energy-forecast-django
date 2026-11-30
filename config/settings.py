@@ -214,3 +214,10 @@ ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5")
 # sans worker séparé (offre gratuite de Render) : un seul processus fait tout. En local, on
 # garde `python manage.py run_scheduler` dans un second terminal.
 RUN_SCHEDULER_IN_WEB = env_bool("RUN_SCHEDULER_IN_WEB")
+
+# Assistant conversationnel (energy/chatbot.py) : gratuit par défaut (règles + outils, sans réseau).
+# Avec USE_AI_CHATBOT=true et ANTHROPIC_API_KEY, c'est Claude qui répond en appelant les outils.
+USE_AI_CHATBOT = env_bool("USE_AI_CHATBOT", default=USE_AI_EXPLANATION)
+CHATBOT_MODEL = os.environ.get("CHATBOT_MODEL", "claude-opus-5-5")
+CHATBOT_EFFORT = os.environ.get("CHATBOT_EFFORT", "medium")  # low | medium | high | xhigh | max
+CHATBOT_RATE_LIMIT = int(os.environ.get("CHATBOT_RATE_LIMIT", 20))  # questions par IP et par 10 minutes

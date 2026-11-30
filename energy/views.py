@@ -7,11 +7,13 @@ puisse encore interroger le modèle sans repasser par les templates.
 import json
 
 from django.conf import settings
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
-from . import explainability, forecasting, longterm, longterm_explain, services
+from . import chatbot, explainability, forecasting, longterm, longterm_explain, services
 from .model_store import load_active_bundle, load_longterm_bundle
 from .models import AIExplanation, LongTermModelRun, Measurement, WeatherHourly
 
@@ -295,3 +297,51 @@ def healthz(request):
             "model_24h_loaded": load_active_bundle() is not None,
         }
     )
+
+
+# --------------------------------------------------------------------------
+# Assistant conversationnel
+# --------------------------------------------------------------------------
+CHAT_RATE_WINDOW_SECONDS = 600
+
+
+def _client_ip(request) -> str:
+    # Derrière le proxy de l'hébergeur, la vraie adresse est la première de X-Forwarded-For.
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    return forwarded.split(",")[0].strip() or request.META.get("REMOTE_ADDR", "inconnue")
+
+
+def _chat_rate_limited(request) -> bool:
+    """Limite le nombre de questions par adresse IP (le mode IA est payant et le site est public)."""
+    key = f"chat-rate-{_client_ip(request)}"
+    cache.add(key, 0, CHAT_RATE_WINDOW_SECONDS)
+    try:
+        count = cache.incr(key)
+    except ValueError:  # clé expirée entre add et incr
+        cache.set(key, 1, CHAT_RATE_WINDOW_SECONDS)
+        count = 1
+    return count > settings.CHATBOT_RATE_LIMIT
+
+
+@require_POST
+def api_chat(request):
+    """POST /api/chat  {"question": "...", "history": [{"role": "user"|"assistant", "content": "..."}]}
+    -> {"answer": "...", "mode": "ai"|"template", "tools": [...]}"""
+    try:
+        body = json.loads(request.body or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({"error": "Corps JSON invalide."}, status=400)
+    if not isinstance(body, dict):
+        return JsonResponse({"error": "Corps JSON invalide."}, status=400)
+    question = body.get("question")
+    if not isinstance(question, str) or not question.strip():
+        return JsonResponse({"error": "Question vide."}, status=400)
+    if len(question) > chatbot.MAX_QUESTION_CHARS:
+        return JsonResponse(
+            {"error": f"Question trop longue ({chatbot.MAX_QUESTION_CHARS} caractères maximum)."}, status=400
+        )
+    if _chat_rate_limited(request):
+        return JsonResponse(
+            {"error": "Trop de questions en peu de temps : réessayez dans quelques minutes."}, status=429
+        )
+    return JsonResponse(chatbot.answer(question, body.get("history")))
