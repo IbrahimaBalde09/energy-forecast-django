@@ -23,6 +23,7 @@ from . import (
     longterm_explain,
     monthly_data,
     services,
+    views,
 )
 from .model_store import save_longterm
 from .models import ForecastPrediction, Measurement, MonthlyEnergy
@@ -955,3 +956,58 @@ class ChatApiTests(TestCase):
             page = Client().get(url)
             self.assertContains(page, 'id="chatLauncher"')
             self.assertContains(page, "csrfmiddlewaretoken")
+
+
+# --------------------------------------------------------------------------
+# Interface : coque commune, état des systèmes, tableau de fiabilité
+# --------------------------------------------------------------------------
+class InterfaceTests(TestCase):
+    def test_both_pages_share_the_layout_and_mark_the_current_page(self):
+        for url, label in (("/", "Supervision temps réel"), ("/prevision-long-terme/", "Prévision long terme")):
+            html = Client().get(url).content.decode()
+            self.assertIn('id="sidebar"', html)
+            self.assertIn('class="system-box"', html)
+            current = html.split('aria-current="page"')[1].split("</a>")[0]
+            self.assertIn(label, current)
+
+    def test_system_status_reports_missing_data_and_models(self):
+        html = Client().get("/").content.decode()
+        self.assertIn("dégradé", html)
+        self.assertEqual(html.count(">absent<"), 2)  # modèle 24 h et modèle mensuel
+
+    def test_system_status_shows_fresh_collection_and_active_model(self):
+        from .models import LongTermModelRun, TrainedModel
+
+        Measurement.objects.create(timestamp=timezone.now() - timezone.timedelta(minutes=12), consommation=50000.0)
+        TrainedModel.objects.create(
+            trained_until=timezone.now(), mape_percent=1.61, rmse_mw=900, naive_weekly_mape_percent=4.0, promoted=True
+        )
+        LongTermModelRun.objects.create(
+            history_start=date(2012, 1, 1), history_end=date(2026, 10, 1), months_of_history=178, metrics={}
+        )
+        html = Client().get("/").content.decode()
+        self.assertIn("nominal", html)
+        self.assertIn("12 min", html)
+        self.assertIn("MAPE 1,61 %", html)
+
+    def test_age_filter(self):
+        from .templatetags.energy_ui import duree
+
+        self.assertEqual(
+            [duree(None), duree(12), duree(185), duree(3 * 1440 + 125)], ["—", "12 min", "3 h 05", "3 j 2 h"]
+        )
+
+    def test_reliability_rows(self):
+        rows = views._reliability_rows(
+            {
+                "solaire": {"label": "Solaire", "wape": 6.4, "naive_wape": 21.2},
+                "gaz": {"label": "Gaz", "wape": 45.0, "naive_wape": 30.0},
+                "fioul": {"label": "Fioul", "wape": None, "naive_wape": None},
+            }
+        )
+        solaire, gaz, fioul = rows
+        self.assertEqual((solaire["key"], solaire["level"], solaire["gain_pct"]), ("solaire", "warn", 70))
+        self.assertEqual(
+            (gaz["wape_gauge"], gaz["naive_gauge"], gaz["level"], gaz["gain_pct"]), (100.0, 100.0, "bad", -50)
+        )
+        self.assertEqual((fioul["wape_gauge"], fioul["level"], fioul["gain_pct"]), (None, None, None))

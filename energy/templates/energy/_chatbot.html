@@ -1,23 +1,23 @@
 {% load static %}
-{# Assistant conversationnel : bouton flottant + panneau de discussion, inclus sur toutes les pages. #}
+{# Assistant conversationnel : bouton flottant + panneau de discussion, inclus par base.html sur toutes les pages. #}
 <link rel="stylesheet" href="{% static 'energy/css/chatbot.css' %}">
 
 <button type="button" class="chat-launcher" id="chatLauncher" aria-controls="chatPanel" aria-expanded="false">
-  <span aria-hidden="true">💬</span> <span class="chat-launcher-label">Assistant</span>
+  <svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><span class="chat-launcher-label">Assistant</span>
 </button>
 
 <section class="chat-panel" id="chatPanel" role="dialog" aria-label="Assistant du site" hidden>
   <header class="chat-head">
     <div class="chat-head-title">
-      <div class="chat-avatar" aria-hidden="true">✦</div>
+      <div class="chat-avatar" aria-hidden="true"><svg class="icon"><use href="#i-spark"/></svg></div>
       <div>
-        <div class="chat-title">Assistant</div>
-        <div class="chat-subtitle">Répond à partir des données RTE et des modèles du site</div>
+        <div class="chat-title">Assistant d'exploitation</div>
+        <div class="chat-subtitle"><span class="led ok"></span>Répond à partir des données RTE et des modèles du site</div>
       </div>
     </div>
     <div class="chat-head-actions">
-      <button type="button" class="chat-icon-btn" id="chatReset" title="Nouvelle conversation" aria-label="Nouvelle conversation">↺</button>
-      <button type="button" class="chat-icon-btn" id="chatClose" title="Fermer" aria-label="Fermer l'assistant">✕</button>
+      <button type="button" class="chat-icon-btn" id="chatReset" title="Nouvelle conversation" aria-label="Nouvelle conversation"><svg class="icon"><use href="#i-reset"/></svg></button>
+      <button type="button" class="chat-icon-btn" id="chatClose" title="Fermer" aria-label="Fermer l'assistant"><svg class="icon"><use href="#i-close"/></svg></button>
     </div>
   </header>
 
@@ -35,8 +35,9 @@
     {% csrf_token %}
     <label class="visually-hidden" for="chatInput">Votre question</label>
     <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Posez votre question…" required></textarea>
-    <button type="submit" class="chat-send" id="chatSend" aria-label="Envoyer">➤</button>
+    <button type="submit" class="chat-send" id="chatSend" aria-label="Envoyer"><svg class="icon"><use href="#i-send"/></svg></button>
   </form>
+  <div class="chat-foot">Chaque chiffre provient des données du site · Entrée pour envoyer, Maj+Entrée pour un saut de ligne</div>
 </section>
 
 <script src="{% static 'energy/chatbot.js' %}" defer></script>

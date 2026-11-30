@@ -1,162 +1,142 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prévision énergétique temps réel</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
+{% extends "energy/base.html" %}
+{% load static tz %}
+
+{% block title %}Supervision temps réel{% endblock %}
+{% block crumb %}Supervision temps réel{% endblock %}
+
+{% block head %}
 <!-- Chart.js est livré avec le projet (energy/static/energy/vendor/) plutôt que chargé
-     depuis un CDN externe : le dashboard fonctionne même sans accès internet, et n'est
-     jamais cassé par un pare-feu ou un CDN indisponible. -->
+     depuis un CDN externe : le dashboard fonctionne même sans accès internet. -->
 <script src="{% static 'energy/vendor/chart.umd.js' %}"></script>
 <script src="{% static 'energy/vendor/chartjs-adapter-date-fns.bundle.min.js' %}"></script>
-<link rel="stylesheet" href="{% static 'energy/css/base.css' %}">
-</head>
-<body>
+<script src="{% static 'energy/js/theme.js' %}"></script>
+{% endblock %}
 
-<header class="topbar">
-  <div class="brand">
-    <div class="logo">⚡</div>
-    <div>
-      <h1>Prévision énergétique temps réel</h1>
-      <div class="tagline">Consommation électrique française — RTE éCO2mix</div>
-    </div>
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Supervision · fenêtre J ± 24 h</div>
+    <h1>Consommation électrique nationale</h1>
+    <p>Mesures RTE au pas de 15 minutes, prévision à 24 h et explication de chaque prévision variable par variable.</p>
   </div>
-  <div class="topbar-right">
-    <nav class="main-nav" aria-label="Pages">
-      <a href="{% url 'dashboard' %}" aria-current="page">Temps réel</a>
-      <a href="{% url 'longterm' %}">Mois et années à venir</a>
-    </nav>
-    <div class="live-indicator{% if freshness.stale %} stale{% endif %}" id="liveIndicator"><span class="dot"></span> <span id="refreshLabel">{% if freshness.stale %}données en retard{% else %}en direct{% endif %}</span></div>
-    <a class="admin-link" href="/admin/" target="_blank">Administration →</a>
+  <div class="meta-strip">
+    <div class="meta-item"><span class="k">Pas de mesure</span><span class="v">15 min</span></div>
+    <div class="meta-item"><span class="k">Horizon</span><span class="v">24 h</span></div>
+    <div class="meta-item"><span class="k">Modèle actif</span><span class="v">{% if platform.model_24h %}{% timezone "Europe/Paris" %}{{ platform.model_24h.trained_at|date:"d/m/Y H:i" }}{% endtimezone %}{% else %}aucun{% endif %}</span></div>
+    <div class="meta-item"><span class="k">Actualisation</span><span class="v">60 s</span></div>
   </div>
-</header>
+</div>
 
-<div class="page">
-
-<div class="stale-banner" id="staleBanner" role="status" {% if not freshness.stale %}hidden{% endif %}></div>
+<div class="banner" id="staleBanner" role="status" {% if not freshness.stale %}hidden{% endif %}></div>
 
 <div class="kpis">
-  <div class="card">
-    <div class="top-row"><span class="label">Dernière mesure</span><span class="icon">📈</span></div>
-    <div class="value" id="kpiLastValue">
-      {% if last_value %}{{ last_value|floatformat:0 }}<small>MW</small>{% else %}—{% endif %}
-    </div>
+  <div class="card info">
+    <div class="top-row"><span class="label">Consommation instantanée</span><svg class="icon"><use href="#i-activity"/></svg></div>
+    <div class="value" id="kpiLastValue">{% if last_value %}{{ last_value|floatformat:"0g" }}<small>MW</small>{% else %}—{% endif %}</div>
     <div class="sub" id="kpiLastSub">Consommation nationale instantanée</div>
   </div>
 
-  <div class="card {% if mape_24h is None %}{% else %}{% if mape_24h <= 3 %}ok{% elif mape_24h <= 6 %}warn{% else %}bad{% endif %}{% endif %}">
-    <div class="top-row"><span class="label">Erreur 24h (MAPE)</span><span class="icon">🎯</span></div>
-    <div class="value" id="kpiMape">
-      {% if mape_24h %}{{ mape_24h|floatformat:2 }}<small>%</small>{% else %}en attente{% endif %}
-    </div>
-    <div class="sub" id="kpiMapeSub">
-      Écart moyen prévision / réel
-      {% if mape_24h_rte %}<br><span id="kpiMapeRte">vs RTE (J-1) : {{ mape_24h_rte|floatformat:2 }} %</span>{% endif %}
-    </div>
+  <div class="card {% if mape_24h is not None %}{% if mape_24h <= 3 %}ok{% elif mape_24h <= 6 %}warn{% else %}bad{% endif %}{% endif %}">
+    <div class="top-row"><span class="label">Erreur 24 h · MAPE</span><svg class="icon"><use href="#i-target"/></svg></div>
+    <div class="value" id="kpiMape">{% if mape_24h %}{{ mape_24h|floatformat:2 }}<small>%</small>{% else %}en attente{% endif %}</div>
+    <div class="sub" id="kpiMapeSub">Écart moyen prévision / réel{% if mape_24h_rte %}<br><span class="cmp" id="kpiMapeRte">RTE J-1 : {{ mape_24h_rte|floatformat:2 }} %</span>{% endif %}</div>
   </div>
 
   <div class="card {% if evaluated_points >= 72 %}ok{% elif evaluated_points >= 24 %}warn{% else %}bad{% endif %}">
-    <div class="top-row"><span class="label">Points évalués</span><span class="icon">📊</span></div>
+    <div class="top-row"><span class="label">Points évalués</span><svg class="icon"><use href="#i-bars"/></svg></div>
     <div class="value" id="kpiPoints">{{ evaluated_points }}</div>
-    <div class="sub">Sur les dernières 24 heures</div>
+    <div class="sub">Prévisions confrontées au réel sur 24 h</div>
   </div>
 
   <div class="card">
-    <div class="top-row"><span class="label">Température nationale</span><span class="icon">🌡️</span></div>
-    <div class="value" id="kpiTemp">
-      {% if current_temp %}{{ current_temp|floatformat:1 }}<small>°C</small>{% else %}—{% endif %}
-    </div>
+    <div class="top-row"><span class="label">Température nationale</span><svg class="icon"><use href="#i-thermo"/></svg></div>
+    <div class="value" id="kpiTemp">{% if current_temp is not None %}{{ current_temp|floatformat:1 }}<small>°C</small>{% else %}—{% endif %}</div>
     <div class="sub">Moyenne pondérée, 8 agglomérations</div>
   </div>
 </div>
 
-<div class="panel">
+<section class="panel">
   <div class="panel-head">
-    <div><h2>Consommation réelle vs prévision</h2><div class="panel-sub">Fenêtre glissante ±24 h</div></div>
-    <span class="legend-hint">zone ombrée = intervalle de confiance</span>
+    <div><h2><svg class="icon"><use href="#i-activity"/></svg>Consommation réelle et prévision</h2><div class="panel-sub">Fenêtre glissante de 48 h centrée sur la dernière mesure</div></div>
+    <span class="legend-hint">zone ombrée : intervalle de confiance</span>
   </div>
-  <canvas id="chartConsumption"></canvas>
+  <div class="panel-body"><div class="chart-box" id="boxConsumption"><canvas id="chartConsumption" role="img" aria-label="Consommation réelle et prévision sur 48 heures"></canvas></div></div>
+</section>
+
+<div class="grid-2">
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2><svg class="icon"><use href="#i-layers"/></svg>Mix de production</h2><div class="panel-sub">Production par filière, empilée (MW)</div></div>
+      <span class="panel-tag">PRODUCTION</span>
+    </div>
+    <div class="panel-body"><div class="chart-box sm" id="boxMix"><canvas id="chartMix" role="img" aria-label="Production par filière"></canvas></div></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2><svg class="icon"><use href="#i-thermo"/></svg>Température nationale</h2><div class="panel-sub">Mesurée puis prévue (°C)</div></div>
+      <span class="panel-tag">MÉTÉO</span>
+    </div>
+    <div class="panel-body"><div class="chart-box sm" id="boxTemperature"><canvas id="chartTemperature" role="img" aria-label="Température nationale"></canvas></div></div>
+  </section>
 </div>
 
 <div class="grid-2">
-  <div class="panel">
-    <div class="panel-head"><div><h2>Mix énergétique</h2><div class="panel-sub">Production par filière (MW)</div></div></div>
-    <canvas id="chartMix"></canvas>
-  </div>
-  <div class="panel">
-    <div class="panel-head"><div><h2>Température nationale</h2><div class="panel-sub">Mesurée puis prévue (°C)</div></div></div>
-    <canvas id="chartTemperature"></canvas>
-  </div>
-</div>
-
-<div class="panel">
-  <div class="panel-head">
-    <div><h2>🔍 Pourquoi cette prévision ?</h2><div class="panel-sub">Contribution de chaque variable (SHAP)</div></div>
-    <span class="legend-hint" id="shapHeaderHint">
-      {% if shap %}base {{ shap.base_value|floatformat:0 }} MW → prévision {{ shap.prediction|floatformat:0 }} MW{% endif %}
-    </span>
-  </div>
-  <div id="shapPanelContent">
-  {% if shap %}
-    <div class="shap-list">
-      {% for c in shap.contributions %}
-      <div class="shap-row">
-        <div class="shap-label">{{ c.feature }}<span class="shap-value">{{ c.value_display }}</span></div>
-        <div class="shap-bar-track">
-          <div class="shap-bar {% if c.contribution_mw >= 0 %}pos{% else %}neg{% endif %}"
-               style="width: {{ c.bar_pct|floatformat:0 }}%"></div>
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2><svg class="icon"><use href="#i-search"/></svg>Pourquoi cette prévision ?</h2><div class="panel-sub">Contribution de chaque variable au prochain pas (SHAP)</div></div>
+      <span class="panel-tag">EXPLICABILITÉ</span>
+    </div>
+    <div class="panel-body" id="shapPanelContent">
+    {% if shap %}
+      <div class="shap-summary">référence <span class="mono">{{ shap.base_value|floatformat:"0g" }} MW</span> → prévision <span class="mono">{{ shap.prediction|floatformat:"0g" }} MW</span></div>
+      <div class="shap-list">
+        {% for c in shap.contributions %}
+        <div class="shap-row">
+          <div class="shap-label">{{ c.feature }}<span class="shap-value">{{ c.value_display }}</span></div>
+          <div class="shap-bar-track"><div class="shap-bar {% if c.contribution_mw >= 0 %}pos{% else %}neg{% endif %}" style="width: {{ c.bar_pct|floatformat:0 }}%"></div></div>
+          <div class="shap-mw {% if c.contribution_mw >= 0 %}pos{% else %}neg{% endif %}">{% if c.contribution_mw >= 0 %}+{% endif %}{{ c.contribution_mw|floatformat:"0g" }} MW</div>
         </div>
-        <div class="shap-mw {% if c.contribution_mw >= 0 %}pos{% else %}neg{% endif %}">
-          {% if c.contribution_mw >= 0 %}+{% endif %}{{ c.contribution_mw|floatformat:0 }} MW
+        {% endfor %}
+      </div>
+      <div class="shap-footnote">{% if shap.used_weather %}Calculée avec le modèle météo-sensible.{% else %}Calculée avec le modèle sans météo.{% endif %}</div>
+    {% else %}
+      <div class="empty">Pas encore de modèle entraîné : lance <code>python manage.py train_model</code></div>
+    {% endif %}
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2><svg class="icon"><use href="#i-spark"/></svg>Lecture de la situation</h2><div class="panel-sub">Synthèse rédigée à partir des indicateurs ci-dessus</div></div>
+    </div>
+    <div class="panel-body" id="aiPanelContent">
+    {% if explanation %}
+      <div class="ai-panel">
+        <div class="ai-avatar" aria-hidden="true">✦</div>
+        <div class="ai-body">
+          <div class="explanation">{{ explanation.explanation }}</div>
+          <div class="ai-meta">
+            <span class="badge {% if explanation.mode == 'ai' %}ai{% else %}free{% endif %}">{% if explanation.mode == "ai" %}IA · Claude{% else %}généré · gratuit{% endif %}</span>
+            <span>mis à jour à {% timezone "Europe/Paris" %}{{ explanation.generated_at|date:"H:i" }}{% endtimezone %}</span>
+          </div>
         </div>
       </div>
-      {% endfor %}
+    {% else %}
+      <div class="empty">Pas encore générée : lance <code>python manage.py update_explanation</code></div>
+    {% endif %}
     </div>
-    <div class="shap-footnote">
-      {% if shap.used_weather %}Calculée avec le modèle météo-sensible.{% else %}Calculée avec le modèle sans météo.{% endif %}
-    </div>
-  {% else %}
-    <div class="empty">Pas encore de modèle entraîné — lance <code>python manage.py train_model</code></div>
-  {% endif %}
-  </div>
-</div>
-
-<div class="panel">
-  <div class="panel-head"><div><h2>🤖 Explication du dashboard</h2></div></div>
-  <div id="aiPanelContent">
-  {% if explanation %}
-    <div class="ai-panel">
-      <div class="ai-avatar">✦</div>
-      <div class="ai-body">
-        <div class="explanation">{{ explanation.explanation }}</div>
-        <div class="ai-meta">
-          <span class="badge {% if explanation.mode == 'ai' %}ai{% else %}free{% endif %}">
-            {% if explanation.mode == "ai" %}IA · Claude{% else %}généré · gratuit{% endif %}
-          </span>
-          <span>mis à jour à {{ explanation.generated_at|date:"H:i" }}</span>
-        </div>
-      </div>
-    </div>
-  {% else %}
-    <div class="empty">Pas encore générée — lance <code>python manage.py update_explanation</code></div>
-  {% endif %}
-  </div>
-</div>
-
-<footer>
-  <div class="stack">
-    <span>Django</span><span>scikit-learn</span><span>Chart.js</span><span>SQLite</span><span>RTE éCO2mix</span><span>Open-Meteo</span>
-  </div>
-  <div class="credit">Rafraîchissement automatique toutes les 60 s</div>
-</footer>
-
+  </section>
 </div>
 
 <script id="chart-data" type="application/json">{{ chart_data_json|safe }}</script>
 <script id="freshness-data" type="application/json">{{ freshness_json|safe }}</script>
+{% endblock %}
+
+{% block scripts %}
 <script>
+const T = window.EnergyTheme;
+const PARIS = 'Europe/Paris';
+
 function formatAge(minutes) {
   const d = Math.floor(minutes / 1440), h = Math.floor((minutes % 1440) / 60), m = minutes % 60;
   if (d) return `${d} j ${h} h`;
@@ -167,16 +147,14 @@ function formatAge(minutes) {
 // Un seul rendu pour le chargement initial et le rafraîchissement automatique.
 function renderFreshness(f) {
   const banner = document.getElementById('staleBanner');
-  const indicator = document.getElementById('liveIndicator');
-  const sub = document.getElementById('kpiLastSub');
-  indicator.classList.toggle('stale', f.stale);
+  document.getElementById('liveIndicator').classList.toggle('stale', f.stale);
   if (!f.last_ts) {
     banner.textContent = 'Aucune mesure en base. Lance « python manage.py fetch_history --days 90 », puis « python manage.py run_scheduler ».';
     banner.hidden = false;
     return;
   }
-  const when = new Date(f.last_ts).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-  sub.textContent = `Mesurée le ${when}`;
+  const when = new Date(f.last_ts).toLocaleString('fr-FR', { timeZone: PARIS, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  document.getElementById('kpiLastSub').textContent = `Mesurée le ${when}`;
   if (!f.stale) { banner.hidden = true; return; }
   banner.replaceChildren(
     Object.assign(document.createElement('strong'), { textContent: `La collecte est arrêtée depuis ${formatAge(f.age_minutes)}.` }),
@@ -187,83 +165,80 @@ function renderFreshness(f) {
   banner.hidden = false;
 }
 renderFreshness(JSON.parse(document.getElementById('freshness-data').textContent));
-</script>
-<script>
-const initialData = JSON.parse(document.getElementById('chart-data').textContent);
-Chart.defaults.color = '#8b93a3';
-Chart.defaults.borderColor = '#232b38';
-Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-const timeScale = { type: 'time', time: { unit: 'hour' }, ticks: { maxRotation: 0 }, grid: { color: '#1a212c' } };
 
-function emptyNotice(canvasId, hasData) {
-  const el = document.getElementById(canvasId);
-  if (hasData) { if (el) el.style.display = ''; return false; }
-  if (!el) return true;
-  const div = document.createElement('div');
-  div.className = 'empty'; div.id = canvasId + '_empty';
-  div.textContent = 'Pas encore de données sur cette fenêtre';
-  el.replaceWith(div);
-  return true;
+// ---- graphiques -------------------------------------------------------------
+const timeAxis = T.axis({ type: 'time', time: { unit: 'hour', displayFormats: { hour: 'HH:mm' }, tooltipFormat: 'EEE d MMM, HH:mm' } });
+const valueAxis = (title, extra = {}) => T.axis({ title: { display: true, text: title, font: { size: 10.5 } }, ...extra });
+
+function showEmpty(boxId) {
+  const box = document.getElementById(boxId);
+  box.classList.add('empty'); box.style.height = 'auto';
+  box.textContent = 'Pas encore de données sur cette fenêtre';
 }
 
-let chartConsumption = null, chartMix = null, chartTemperature = null;
+// Chaque fonction décrit les séries ; le rafraîchissement remplace seulement leurs données,
+// sans recréer le graphique (recréer un Chart sur un canvas déjà utilisé échoue).
+const SERIES = {
+  consumption: (d) => [
+    { label: 'Mesuré', data: d.consumption.map(p => ({ x: p.t, y: p.y })),
+      borderColor: T.colors.measured, backgroundColor: T.colors.measured, borderWidth: 2, tension: 0.15 },
+    { label: 'Prévision', data: d.forecast.map(p => ({ x: p.t, y: p.yhat })),
+      borderColor: T.colors.accent, backgroundColor: T.colors.accent, borderWidth: 2, borderDash: [6, 4], tension: 0.15 },
+    { label: 'Borne haute', data: d.forecast.map(p => ({ x: p.t, y: p.hi })),
+      borderColor: 'transparent', backgroundColor: T.alpha(T.colors.accent, 0.14), fill: '+1' },
+    { label: 'Borne basse', data: d.forecast.map(p => ({ x: p.t, y: p.lo })), borderColor: 'transparent', fill: false },
+  ],
+  mix: (d) => [['Nucléaire', 'nucleaire'], ['Hydraulique', 'hydraulique'], ['Éolien', 'eolien'], ['Solaire', 'solaire'], ['Gaz', 'gaz']]
+    .map(([label, key], i) => ({
+      label, data: d.mix.map(p => ({ x: p.t, y: p[key] })), borderColor: T.energy[key],
+      backgroundColor: T.alpha(T.energy[key], 0.5), fill: i === 0 ? 'origin' : '-1', stack: 'mix', borderWidth: 1,
+    })),
+  temperature: (d) => [
+    { label: 'Température', data: d.temperature.map(p => ({ x: p.t, y: p.y })), borderColor: T.colors.ai,
+      backgroundColor: T.alpha(T.colors.ai, 0.12), fill: 'origin', borderWidth: 2, tension: 0.25 },
+  ],
+};
 
-function buildConsumptionChart(data) {
-  if (emptyNotice('chartConsumption', data.consumption.length || data.forecast.length)) return null;
-  return new Chart(document.getElementById('chartConsumption'), {
-    type: 'line',
-    data: { datasets: [
-      { label: 'Consommation réelle', data: data.consumption.map(d => ({x: d.t, y: d.y})),
-        borderColor: '#2dd4a7', backgroundColor: '#2dd4a7', pointRadius: 0, borderWidth: 2.2, tension: 0.15 },
-      { label: 'Prévision', data: data.forecast.map(d => ({x: d.t, y: d.yhat})),
-        borderColor: '#4f8cff', backgroundColor: '#4f8cff', pointRadius: 0, borderWidth: 2.2, tension: 0.15 },
-      { label: 'Borne haute', data: data.forecast.map(d => ({x: d.t, y: d.hi})),
-        borderColor: 'transparent', backgroundColor: 'rgba(79,140,255,0.12)', pointRadius: 0, fill: '+1' },
-      { label: 'Borne basse', data: data.forecast.map(d => ({x: d.t, y: d.lo})),
-        borderColor: 'transparent', pointRadius: 0, fill: false },
-    ]},
-    options: { responsive: true, interaction: { mode: 'index', intersect: false },
-      scales: { x: timeScale, y: { title: { display: true, text: 'MW' }, grid: { color: '#1a212c' } } },
-      plugins: { legend: { labels: { filter: (item) => item.text !== 'Borne basse', boxWidth: 11, padding: 16 } } } }
-  });
+const tooltipMW = { callbacks: { label: (c) => ` ${c.dataset.label} : ${T.fmt(c.parsed.y)} MW` } };
+const CHARTS = {
+  consumption: { box: 'boxConsumption', canvas: 'chartConsumption', has: d => d.consumption.length || d.forecast.length,
+    options: { interaction: { mode: 'index', intersect: false },
+      scales: { x: timeAxis, y: valueAxis('MW', { ticks: { ...timeAxis.ticks, callback: v => T.fmt(v) } }) },
+      plugins: { legend: { labels: { filter: i => !i.text.startsWith('Borne') } }, tooltip: { ...tooltipMW, filter: i => !i.dataset.label.startsWith('Borne') } } } },
+  mix: { box: 'boxMix', canvas: 'chartMix', has: d => d.mix.length,
+    options: { interaction: { mode: 'index', intersect: false },
+      scales: { x: timeAxis, y: valueAxis('MW', { stacked: true, beginAtZero: true, ticks: { ...timeAxis.ticks, callback: v => T.fmt(v) } }) },
+      plugins: { tooltip: tooltipMW } } },
+  temperature: { box: 'boxTemperature', canvas: 'chartTemperature', has: d => d.temperature.length,
+    options: { interaction: { mode: 'index', intersect: false },
+      scales: { x: timeAxis, y: valueAxis('°C') },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${T.fmt(c.parsed.y, 1)} °C` } } } } },
+};
+
+const instances = {};
+function drawCharts(data) {
+  for (const [key, cfg] of Object.entries(CHARTS)) {
+    const datasets = SERIES[key](data);
+    if (instances[key]) {
+      instances[key].data.datasets.forEach((ds, i) => { ds.data = datasets[i].data; });
+      instances[key].update('none');
+    } else if (cfg.has(data)) {
+      instances[key] = new Chart(document.getElementById(cfg.canvas), { type: 'line', data: { datasets }, options: cfg.options });
+    } else if (!document.getElementById(cfg.box).classList.contains('empty')) {
+      showEmpty(cfg.box);
+    }
+  }
 }
+drawCharts(JSON.parse(document.getElementById('chart-data').textContent));
 
-function buildMixChart(data) {
-  if (emptyNotice('chartMix', data.mix.length)) return null;
-  const serie = (key) => data.mix.map(d => ({x: d.t, y: d[key]}));
-  const colors = {
-    'Nucléaire': ['#f5b942', 'rgba(245,185,66,0.55)'], 'Éolien': ['#2dd4a7', 'rgba(45,212,167,0.55)'],
-    'Solaire': ['#fb923c', 'rgba(251,146,60,0.55)'], 'Hydraulique': ['#4f8cff', 'rgba(79,140,255,0.55)'],
-    'Gaz': ['#f3686f', 'rgba(243,104,111,0.55)'],
-  };
-  const keys = [['Nucléaire','nucleaire'],['Éolien','eolien'],['Solaire','solaire'],['Hydraulique','hydraulique'],['Gaz','gaz']];
-  return new Chart(document.getElementById('chartMix'), {
-    type: 'line',
-    data: { datasets: keys.map(([label, key], i) => ({
-      label, data: serie(key), borderColor: colors[label][0], backgroundColor: colors[label][1],
-      fill: i === 0 ? 'origin' : '-1', pointRadius: 0, stack: 'mix', borderWidth: 1,
-    })) },
-    options: { responsive: true, scales: { x: timeScale, y: { stacked: true, title: { display: true, text: 'MW' }, grid: { color: '#1a212c' } } },
-      plugins: { legend: { labels: { boxWidth: 11, padding: 14 } } } }
-  });
+// ---- rafraîchissement automatique -------------------------------------------
+function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+function setValue(id, value, unit) {
+  const node = document.getElementById(id);
+  if (value == null) { node.textContent = '—'; return; }
+  node.replaceChildren(value, el('small', null, unit));
 }
-
-function buildTemperatureChart(data) {
-  if (emptyNotice('chartTemperature', data.temperature.length)) return null;
-  return new Chart(document.getElementById('chartTemperature'), {
-    type: 'line',
-    data: { datasets: [
-      { label: 'Température', data: data.temperature.map(d => ({x: d.t, y: d.y})),
-        borderColor: '#a78bfa', backgroundColor: 'rgba(167,139,250,0.12)', fill: true, pointRadius: 0, borderWidth: 2.2, tension: 0.2 },
-    ]},
-    options: { responsive: true, scales: { x: timeScale, y: { title: { display: true, text: '°C' }, grid: { color: '#1a212c' } } },
-      plugins: { legend: { display: false } } }
-  });
-}
-
-chartConsumption = buildConsumptionChart(initialData);
-chartMix = buildMixChart(initialData);
-chartTemperature = buildTemperatureChart(initialData);
+function setStatus(card, cls) { card.classList.remove('ok', 'warn', 'bad'); if (cls) card.classList.add(cls); }
 
 async function refreshDashboard() {
   try {
@@ -272,66 +247,49 @@ async function refreshDashboard() {
     const body = await resp.json();
     const k = body.kpis;
 
-    document.getElementById('kpiLastValue').innerHTML = k.last_value != null
-      ? `${Math.round(k.last_value)}<small>MW</small>` : '—';
-    document.getElementById('kpiMape').innerHTML = k.mape_24h != null
-      ? `${k.mape_24h.toFixed(2)}<small>%</small>` : 'en attente';
-    document.getElementById('kpiMapeSub').innerHTML = 'Écart moyen prévision / réel' +
-      (k.mape_24h_rte != null ? `<br><span id="kpiMapeRte">vs RTE (J-1) : ${k.mape_24h_rte.toFixed(2)} %</span>` : '');
+    setValue('kpiLastValue', k.last_value != null ? T.fmt(k.last_value) : null, 'MW');
+    if (k.mape_24h != null) setValue('kpiMape', T.fmt(k.mape_24h, 2), '%'); else document.getElementById('kpiMape').textContent = 'en attente';
+    const mapeSub = document.getElementById('kpiMapeSub');
+    mapeSub.replaceChildren('Écart moyen prévision / réel');
+    if (k.mape_24h_rte != null) mapeSub.append(document.createElement('br'), Object.assign(el('span', 'cmp', `RTE J-1 : ${T.fmt(k.mape_24h_rte, 2)} %`), { id: 'kpiMapeRte' }));
     document.getElementById('kpiPoints').textContent = k.evaluated_points;
-    document.getElementById('kpiTemp').innerHTML = k.current_temp != null
-      ? `${k.current_temp.toFixed(1)}<small>°C</small>` : '—';
-
-    const mapeCard = document.getElementById('kpiMape').closest('.card');
-    mapeCard.classList.remove('ok', 'warn', 'bad');
-    if (k.mape_24h != null) mapeCard.classList.add(k.mape_24h <= 3 ? 'ok' : k.mape_24h <= 6 ? 'warn' : 'bad');
-    const pointsCard = document.getElementById('kpiPoints').closest('.card');
-    pointsCard.classList.remove('ok', 'warn', 'bad');
-    pointsCard.classList.add(k.evaluated_points >= 72 ? 'ok' : k.evaluated_points >= 24 ? 'warn' : 'bad');
+    setValue('kpiTemp', k.current_temp != null ? T.fmt(k.current_temp, 1) : null, '°C');
+    setStatus(document.getElementById('kpiMape').closest('.card'), k.mape_24h == null ? null : k.mape_24h <= 3 ? 'ok' : k.mape_24h <= 6 ? 'warn' : 'bad');
+    setStatus(document.getElementById('kpiPoints').closest('.card'), k.evaluated_points >= 72 ? 'ok' : k.evaluated_points >= 24 ? 'warn' : 'bad');
 
     if (body.explanation) {
-      const modeBadge = body.explanation.mode === 'ai' ? 'ai' : 'free';
-      const modeLabel = body.explanation.mode === 'ai' ? 'IA · Claude' : 'généré · gratuit';
-      const time = new Date(body.explanation.generated_at).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
-      document.getElementById('aiPanelContent').innerHTML = `
-        <div class="ai-panel"><div class="ai-avatar">✦</div><div class="ai-body">
-          <div class="explanation">${body.explanation.text}</div>
-          <div class="ai-meta"><span class="badge ${modeBadge}">${modeLabel}</span><span>mis à jour à ${time}</span></div>
-        </div></div>`;
+      const ai = body.explanation.mode === 'ai';
+      const time = new Date(body.explanation.generated_at).toLocaleTimeString('fr-FR', { timeZone: PARIS, hour: '2-digit', minute: '2-digit' });
+      const meta = el('div', 'ai-meta');
+      meta.append(el('span', 'badge ' + (ai ? 'ai' : 'free'), ai ? 'IA · Claude' : 'généré · gratuit'), el('span', null, `mis à jour à ${time}`));
+      const bodyDiv = el('div', 'ai-body'); bodyDiv.append(el('div', 'explanation', body.explanation.text), meta);
+      const panel = el('div', 'ai-panel'); panel.append(Object.assign(el('div', 'ai-avatar', '✦'), { ariaHidden: 'true' }), bodyDiv);
+      document.getElementById('aiPanelContent').replaceChildren(panel);
     }
 
     if (body.shap) {
-      document.getElementById('shapHeaderHint').textContent =
-        `base ${Math.round(body.shap.base_value)} MW → prévision ${Math.round(body.shap.prediction)} MW`;
-      const rows = body.shap.contributions.map(c => {
+      const s = body.shap;
+      const summary = el('div', 'shap-summary');
+      summary.append('référence ', el('span', 'mono', `${T.fmt(s.base_value)} MW`), ' → prévision ', el('span', 'mono', `${T.fmt(s.prediction)} MW`));
+      const list = el('div', 'shap-list');
+      for (const c of s.contributions) {
         const cls = c.contribution_mw >= 0 ? 'pos' : 'neg';
-        const sign = c.contribution_mw >= 0 ? '+' : '';
-        return `
-          <div class="shap-row">
-            <div class="shap-label">${c.feature}<span class="shap-value">${c.value_display}</span></div>
-            <div class="shap-bar-track"><div class="shap-bar ${cls}" style="width: ${c.bar_pct}%"></div></div>
-            <div class="shap-mw ${cls}">${sign}${Math.round(c.contribution_mw)} MW</div>
-          </div>`;
-      }).join('');
-      const footnote = body.shap.used_weather ? 'Calculée avec le modèle météo-sensible.' : 'Calculée avec le modèle sans météo.';
-      document.getElementById('shapPanelContent').innerHTML =
-        `<div class="shap-list">${rows}</div><div class="shap-footnote">${footnote}</div>`;
+        const label = el('div', 'shap-label', c.feature); label.append(el('span', 'shap-value', c.value_display));
+        const track = el('div', 'shap-bar-track'); const bar = el('div', 'shap-bar ' + cls); bar.style.width = c.bar_pct + '%'; track.append(bar);
+        const row = el('div', 'shap-row'); row.append(label, track, el('div', 'shap-mw ' + cls, `${c.contribution_mw >= 0 ? '+' : '−'}${T.fmt(Math.abs(c.contribution_mw))} MW`));
+        list.append(row);
+      }
+      document.getElementById('shapPanelContent').replaceChildren(summary, list,
+        el('div', 'shap-footnote', s.used_weather ? 'Calculée avec le modèle météo-sensible.' : 'Calculée avec le modèle sans météo.'));
     }
 
-    const s = body.chart_data;
-    if (chartConsumption) { chartConsumption.data = buildConsumptionChart(s).data; chartConsumption.update('none'); }
-    if (chartMix) { chartMix.data = buildMixChart(s).data; chartMix.update('none'); }
-    if (chartTemperature) { chartTemperature.data = buildTemperatureChart(s).data; chartTemperature.update('none'); }
-
+    drawCharts(body.chart_data);
     renderFreshness(body.freshness);
     document.getElementById('refreshLabel').textContent = body.freshness.stale
       ? 'données en retard'
-      : 'actualisé à ' + new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
+      : 'actualisé à ' + new Date().toLocaleTimeString('fr-FR', { timeZone: PARIS, hour: '2-digit', minute: '2-digit' });
   } catch (e) { /* une erreur réseau ponctuelle ne doit pas casser le dashboard déjà affiché */ }
 }
-
 setInterval(refreshDashboard, 60000);
 </script>
-{% include "energy/_chatbot.html" %}
-</body>
-</html>
+{% endblock %}

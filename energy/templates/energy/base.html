@@ -1,0 +1,155 @@
+{% load static tz energy_ui %}<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0d12">
+<title>{% block title %}{% endblock %} · Prévision énergétique</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151a23'/%3E%3Cpath d='M17.5 5 9 18h6.5l-1 9L23 14h-6.5z' fill='%23f0b23e'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="{% static 'energy/css/base.css' %}">
+{% block head %}{% endblock %}
+</head>
+<body>
+{# Pictogrammes : un seul jeu de symboles SVG, réutilisés par <use>. #}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4.5 14H11l-1 8 8.5-12H12z"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M7.5 17l3-3 2.5 2 3.5-3.5"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.9 7.5-9.5V6z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r=".8"/></symbol>
+  <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0zM12 9v7"/></symbol>
+  <symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 20v-8M10 20V5M15 20v-5M20 20V9M3 20.5h18"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9.5L4 20z"/><path d="M8 9.5h8M8 12.5h5"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7z"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9.5h18M3 15h18M9 4v16"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-5 16-3-7z"/><path d="m12 13 8-9"/></symbol>
+</svg>
+
+{% with url_name=request.resolver_match.url_name f=platform.freshness %}
+<div class="app">
+  <aside class="sidebar" id="sidebar" aria-label="Navigation principale">
+    <a class="brand" href="{% url 'dashboard' %}">
+      <span class="brand-mark"><svg class="icon"><use href="#i-bolt"/></svg></span>
+      <span>
+        <span class="brand-name">Prévision énergétique</span><br>
+        <span class="brand-sub">Réseau électrique · France</span>
+      </span>
+    </a>
+
+    <nav class="nav-section" aria-label="Exploitation">
+      <div class="nav-title">Exploitation</div>
+      <a class="nav-link" href="{% url 'dashboard' %}" {% if url_name == 'dashboard' %}aria-current="page"{% endif %}>
+        <svg class="icon"><use href="#i-activity"/></svg> Supervision temps réel
+      </a>
+      <a class="nav-link" href="{% url 'longterm' %}" {% if url_name == 'longterm' %}aria-current="page"{% endif %}>
+        <svg class="icon"><use href="#i-calendar"/></svg> Prévision long terme
+      </a>
+    </nav>
+
+    <nav class="nav-section" aria-label="Plateforme">
+      <div class="nav-title">Plateforme</div>
+      <a class="nav-link" href="{% url 'healthz' %}" target="_blank" rel="noopener">
+        <svg class="icon"><use href="#i-server"/></svg> État du service
+        <svg class="icon ext"><use href="#i-external"/></svg>
+      </a>
+      <a class="nav-link" href="/admin/" target="_blank" rel="noopener">
+        <svg class="icon"><use href="#i-shield"/></svg> Administration
+        <svg class="icon ext"><use href="#i-external"/></svg>
+      </a>
+      <a class="nav-link" href="https://github.com/IbrahimaBalde09/energy-forecast-django#readme" target="_blank" rel="noopener">
+        <svg class="icon"><use href="#i-book"/></svg> Documentation
+        <svg class="icon ext"><use href="#i-external"/></svg>
+      </a>
+    </nav>
+
+    <section class="system-box" aria-label="État des systèmes">
+      <div class="nav-title"><span>Systèmes</span><span>{% if platform.all_ok %}nominal{% else %}dégradé{% endif %}</span></div>
+      <div class="sys-row">
+        <span class="led {% if f.last_ts is None %}bad{% elif f.stale %}warn{% else %}ok live{% endif %}"></span>
+        <span class="sys-label">Collecte RTE</span>
+        <span class="sys-value">{% if f.last_ts %}{{ f.age_minutes|duree }}{% else %}aucune{% endif %}</span>
+      </div>
+      <div class="sys-row">
+        <span class="led {% if platform.model_24h %}ok{% else %}bad{% endif %}"></span>
+        <span class="sys-label">Modèle 24 h</span>
+        <span class="sys-value">{% if platform.model_24h %}MAPE {{ platform.model_24h.mape_percent|floatformat:2 }} %{% else %}absent{% endif %}</span>
+      </div>
+      <div class="sys-row">
+        <span class="led {% if platform.model_longterm %}ok{% else %}bad{% endif %}"></span>
+        <span class="sys-label">Modèle mensuel</span>
+        <span class="sys-value">{% if platform.model_longterm %}{% timezone "Europe/Paris" %}{{ platform.model_longterm.trained_at|date:"d/m/Y" }}{% endtimezone %}{% else %}absent{% endif %}</span>
+      </div>
+      <div class="sys-row">
+        <span class="led ok"></span>
+        <span class="sys-label">Assistant</span>
+        <span class="sys-value">{% if platform.chat_ai %}IA Claude{% else %}gratuit{% endif %}</span>
+      </div>
+    </section>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="menu-btn" id="menuBtn" aria-controls="sidebar" aria-expanded="false" aria-label="Ouvrir le menu">
+          <svg class="icon"><use href="#i-menu"/></svg>
+        </button>
+        <div class="breadcrumb"><span class="crumb-root">Exploitation</span><span class="sep">/</span><strong>{% block crumb %}{% endblock %}</strong></div>
+      </div>
+      <div class="topbar-right">
+        <div class="pill{% if f.stale %} stale{% endif %}" id="liveIndicator" role="status">
+          <span class="led live"></span><span id="refreshLabel">{% if f.stale %}données en retard{% else %}en direct{% endif %}</span>
+        </div>
+        <div class="pill clock" title="Heure de Paris">
+          <svg class="icon"><use href="#i-clock"/></svg><span class="mono" id="clock">--:--</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="content" id="contenu">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="app-footer">
+      <div class="sources">
+        <span>Données <b>RTE éCO2mix</b> via ODRÉ</span>
+        <span>Météo <b>Open-Meteo</b></span>
+        <span>Heures affichées : <b>Europe/Paris</b></span>
+      </div>
+      <div>Django · scikit-learn · SHAP · Chart.js</div>
+    </footer>
+  </div>
+</div>
+{% endwith %}
+
+<script>
+(function () {
+  // Horloge de Paris (l'exploitation du réseau français se lit à l'heure légale française)
+  const clock = document.getElementById('clock');
+  const fmt = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const tick = () => { clock.textContent = fmt.format(new Date()); };
+  tick(); setInterval(tick, 15000);
+
+  // Menu latéral sur petit écran
+  const sidebar = document.getElementById('sidebar'), scrim = document.getElementById('scrim'), btn = document.getElementById('menuBtn');
+  function setMenu(open) {
+    sidebar.classList.toggle('open', open); scrim.hidden = !open; btn.setAttribute('aria-expanded', open);
+  }
+  btn.addEventListener('click', () => setMenu(!sidebar.classList.contains('open')));
+  scrim.addEventListener('click', () => setMenu(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && sidebar.classList.contains('open')) { setMenu(false); btn.focus(); } });
+})();
+</script>
+{% block scripts %}{% endblock %}
+{% include "energy/_chatbot.html" %}
+</body>
+</html>
